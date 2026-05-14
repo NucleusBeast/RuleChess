@@ -1,0 +1,506 @@
+@import url("https://fonts.googleapis.com/css2?family=Afacad:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,700;9..144,800&display=swap");
+
+:root {
+  --ink: #15120e;
+  --muted: #746d63;
+  --paper: #f6efe3;
+  --paper-2: #fff9ec;
+  --panel: rgba(255, 249, 236, 0.92);
+  --line: #2e271d;
+  --light-square: #d8c5a3;
+  --dark-square: #365f55;
+  --dark-square-2: #27463f;
+  --accent: #c93f28;
+  --accent-2: #e5b347;
+  --good: #216f57;
+  --shadow: 0 18px 50px rgba(31, 24, 15, 0.18);
+  color: var(--ink);
+  background:
+    linear-gradient(90deg, rgba(21, 18, 14, 0.045) 1px, transparent 1px) 0 0 / 34px 34px,
+    linear-gradient(rgba(21, 18, 14, 0.035) 1px, transparent 1px) 0 0 / 34px 34px,
+    radial-gradient(circle at 12% 18%, rgba(201, 63, 40, 0.13), transparent 27rem),
+    radial-gradient(circle at 88% 4%, rgba(54, 95, 85, 0.16), transparent 30rem),
+    var(--paper);
+  font-family: Afacad, "Segoe UI", sans-serif;
+  font-size: 17px;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.appShell {
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: 22px;
+}
+
+.topbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0 24px;
+}
+
+.brandMark,
+.iconButton,
+.sideToken {
+  display: grid;
+  place-items: center;
+}
+
+.brandMark {
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--line);
+  background: var(--accent-2);
+  box-shadow: 5px 5px 0 var(--line);
+}
+
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+h1,
+h2 {
+  font-family: Fraunces, Georgia, serif;
+  letter-spacing: 0;
+  line-height: 0.98;
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(2rem, 6vw, 4.3rem);
+}
+
+h2 {
+  font-size: 1.45rem;
+}
+
+.authSlot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.gameLayout,
+.lobbyGrid {
+  display: grid;
+  gap: 20px;
+}
+
+.gameLayout {
+  grid-template-columns: minmax(360px, 1fr) minmax(340px, 430px);
+  align-items: start;
+}
+
+.boardPanel,
+.sidePanel,
+.signedOutPane,
+.matchList,
+.controlBand {
+  border: 2px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.boardPanel {
+  padding: 16px;
+}
+
+.sidePanel {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+}
+
+.roomStrip,
+.statusBand,
+.draftHeader,
+.sectionTitle,
+.ruleCountdown,
+.controlBand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.roomStrip,
+.statusBand,
+.draftHeader {
+  justify-content: space-between;
+}
+
+.roomStrip {
+  padding-bottom: 14px;
+}
+
+.roomStrip strong {
+  display: block;
+  font-size: 1.6rem;
+  letter-spacing: 0.08em;
+}
+
+.boardWrap {
+  border: 2px solid var(--line);
+  background: var(--line);
+  width: min(76vh, 100%);
+  margin: 0 auto;
+}
+
+.chessBoard {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  aspect-ratio: 1;
+  width: 100%;
+}
+
+.square {
+  position: relative;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  aspect-ratio: 1;
+  color: var(--ink);
+  outline: none;
+  overflow: hidden;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.square:focus,
+.square:focus-visible,
+.square:active {
+  outline: none;
+  box-shadow: none;
+}
+
+.square.light {
+  background: var(--light-square);
+}
+
+.square.dark {
+  background: var(--dark-square);
+}
+
+.square.selected {
+  box-shadow: inset 0 0 0 4px var(--accent-2);
+}
+
+.square.legal::after {
+  content: "";
+  width: 28%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(201, 63, 40, 0.62);
+  position: absolute;
+}
+
+.square.frozen::before {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border: 2px dashed var(--accent);
+}
+
+.piece {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: clamp(2rem, 6.4vw, 5.7rem);
+  line-height: 0.8;
+  z-index: 1;
+  transform: translateY(0.045em);
+  text-shadow: 0 2px 0 rgba(255, 249, 236, 0.32);
+  user-select: none;
+  pointer-events: none;
+}
+
+.piece.b {
+  color: #11100e;
+}
+
+.piece.w {
+  color: #fff8e8;
+  text-shadow: 0 2px 0 var(--line), 0 0 1px var(--line);
+}
+
+.coord,
+.fileCoord {
+  position: absolute;
+  color: rgba(21, 18, 14, 0.55);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.coord {
+  left: 6px;
+  top: 4px;
+}
+
+.fileCoord {
+  bottom: 3px;
+  right: 6px;
+}
+
+.playersBand {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.playerPlate {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid rgba(46, 39, 29, 0.24);
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.playerPlate.active {
+  border-color: var(--line);
+  background: #f7d97f;
+}
+
+.sideToken {
+  width: 28px;
+  height: 28px;
+  background: var(--line);
+  color: var(--paper-2);
+  font-weight: 800;
+}
+
+.playerPlate strong,
+.playerPlate small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playerPlate small,
+.muted,
+.ruleCard small {
+  color: var(--muted);
+}
+
+.ruleCountdown {
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: rgba(54, 95, 85, 0.1);
+}
+
+.draftPanel {
+  border: 2px solid var(--accent);
+  padding: 12px;
+  background: #fff1c8;
+}
+
+.timerPill,
+.demoPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--accent);
+  color: #fff9ec;
+  padding: 6px 9px;
+  font-weight: 800;
+}
+
+.ruleChoices,
+.activeRules,
+.listStack {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ruleCard {
+  border: 1px solid rgba(46, 39, 29, 0.35);
+  background: var(--paper-2);
+  padding: 12px;
+  text-align: left;
+}
+
+.ruleCard span {
+  color: var(--good);
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ruleCard strong {
+  display: block;
+  font-size: 1.12rem;
+  margin: 3px 0;
+}
+
+.ruleCard.choice:hover {
+  background: #ffe18d;
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--line);
+}
+
+.primaryButton,
+.secondaryButton,
+.iconTextButton,
+.ghostButton,
+.iconButton,
+.roomRow {
+  border: 2px solid var(--line);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.primaryButton,
+.secondaryButton,
+.iconTextButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+}
+
+.primaryButton {
+  background: var(--accent);
+  color: var(--paper-2);
+}
+
+.secondaryButton,
+.iconTextButton,
+.ghostButton,
+.iconButton,
+.roomRow {
+  background: var(--paper-2);
+}
+
+.iconButton {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+}
+
+.ghostButton {
+  min-height: 42px;
+  padding: 7px 12px;
+}
+
+.lobbyGrid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.controlBand,
+.matchList,
+.signedOutPane {
+  padding: 18px;
+}
+
+.joinForm {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+}
+
+.joinForm input {
+  width: 100%;
+  min-width: 0;
+  border: 2px solid var(--line);
+  background: var(--paper-2);
+  padding: 8px 10px;
+  text-transform: uppercase;
+}
+
+.roomRow {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px;
+}
+
+.signedOutPane {
+  min-height: 420px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  gap: 18px;
+}
+
+.signedOutPane h2 {
+  max-width: 760px;
+  font-size: clamp(2rem, 5vw, 4rem);
+}
+
+@media (max-width: 980px) {
+  .gameLayout,
+  .lobbyGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .boardWrap {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .appShell {
+    padding: 12px;
+  }
+
+  .topbar {
+    grid-template-columns: auto 1fr;
+  }
+
+  .authSlot {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .playersBand,
+  .controlBand,
+  .joinForm {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+
+  .piece {
+    font-size: 2.1rem;
+  }
+}
