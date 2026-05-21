@@ -1,16 +1,29 @@
+"use client";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  SignedIn,
-  SignedOut,
   SignInButton,
   UserButton,
   useUser,
-} from "@clerk/clerk-react";
+} from "@clerk/nextjs";
 import { useMutation, useQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import clsx from "clsx";
+import { api } from "../convex/_generated/api";
 import {
+  applyAfterMoveEffects,
+  applyRuleActivation,
+  createDraft,
+  isBlockedByRule,
+  kindLabel,
+  movesUntilDraft,
+  tickRules,
+  type ActiveRule,
+  type Draft,
+  type Side,
+} from "../convex/rules";
+import {
+  AlertTriangle,
   BadgeCheck,
   Clock3,
   Copy,
@@ -25,37 +38,17 @@ import {
   VolumeX,
 } from "lucide-react";
 
-type RuleKind = "permanent" | "perTurn" | "hinder" | "perPiece";
-type RuleScope = "self" | "enemy";
-type Side = "w" | "b";
+type Toast = {
+  id: number;
+  tone: "error" | "info";
+  message: string;
+};
 
 declare global {
   interface Window {
     webkitAudioContext?: typeof AudioContext;
   }
 }
-
-type RuleCard = {
-  id: string;
-  title: string;
-  kind: RuleKind;
-  scope: RuleScope;
-  text: string;
-};
-
-type ActiveRule = RuleCard & {
-  owner: Side;
-  target: Side;
-  createdAt: number;
-  remainingTurns?: number;
-  targetSquare?: string;
-};
-
-type Draft = {
-  player: Side;
-  choices: RuleCard[];
-  expiresAt: number;
-};
 
 type Player = {
   userId: string;
@@ -77,6 +70,11 @@ type GameDoc = {
   };
   activeRules: ActiveRule[];
   pendingDraft?: Draft;
+  resetRequest?: {
+    requestedBy: string;
+    requestedBySide: Side;
+    requestedAt: number;
+  };
   lastMove?: string;
   winner?: Side;
 };
@@ -85,71 +83,18 @@ const startingFen = new Chess().fen();
 const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const ranks = ["8", "7", "6", "5", "4", "3", "2", "1"];
 
-const ruleLibrary: RuleCard[] = [
-  {
-    id: "queen-customs",
-    title: "Queen Customs",
-    kind: "perTurn",
-    scope: "enemy",
-    text: "Your opponent cannot move their queen on their next turn.",
-  },
-  {
-    id: "bishop-toll",
-    title: "Bishop Toll",
-    kind: "perTurn",
-    scope: "enemy",
-    text: "Your opponent cannot move a bishop on their next turn.",
-  },
-  {
-    id: "pawn-truce",
-    title: "Pawn Truce",
-    kind: "permanent",
-    scope: "enemy",
-    text: "Enemy pawns may still move, but they cannot capture for the rest of the game.",
-  },
-  {
-    id: "slow-knights",
-    title: "Slow Knights",
-    kind: "permanent",
-    scope: "enemy",
-    text: "Enemy knights cannot capture for the rest of the game.",
-  },
-  {
-    id: "marked-piece",
-    title: "Marked Piece",
-    kind: "perPiece",
-    scope: "enemy",
-    text: "A random enemy non-king piece is frozen for two of that player's turns.",
-  },
-  {
-    id: "rook-curfew",
-    title: "Rook Curfew",
-    kind: "hinder",
-    scope: "enemy",
-    text: "Enemy rooks cannot move on their next turn.",
-  },
-];
-
-const fn = {
-  getGame: makeFunctionReference<"query", { joinCode: string }, GameDoc | null>("games:getGame"),
-  myGames: makeFunctionReference<"query", Record<string, never>, GameDoc[]>("games:myGames"),
-  createGame: makeFunctionReference<"mutation", { name: string }, string>("games:createGame"),
-  joinGame: makeFunctionReference<"mutation", { joinCode: string; name: string }, string>("games:joinGame"),
-  move: makeFunctionReference<
-    "mutation",
-    { joinCode: string; from: string; to: string; promotion?: string },
-    null
-  >("games:move"),
-  chooseRule: makeFunctionReference<
-    "mutation",
-    { joinCode: string; ruleId?: string },
-    null
-  >("games:chooseRule"),
-  resetGame: makeFunctionReference<"mutation", { joinCode: string }, null>("games:resetGame"),
-};
-
 function App({ cloudEnabled }: { cloudEnabled: boolean }) {
   const [localName] = useState(() => `Guest ${Math.floor(1000 + Math.random() * 8999)}`);
+  const [showLocalDemo, setShowLocalDemo] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const showToast = useCallback((message: string, tone: Toast["tone"] = "error") => {
+    const id = Date.now();
+    setToasts((current) => [...current, { id, message, tone }].slice(-3));
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, 4200);
+  }, []);
 
   return (
     <div className="appShell">
@@ -163,37 +108,98 @@ function App({ cloudEnabled }: { cloudEnabled: boolean }) {
         </div>
         <div className="authSlot">
           {cloudEnabled ? (
-            <>
-              <SignedOut>
-                <SignInButton mode="modal">
-                  <button className="iconTextButton" type="button">
-                    <Shield size={18} />
-                    Sign in
-                  </button>
-                </SignInButton>
-              </SignedOut>
-              <SignedIn>
-                <UserButton />
-              </SignedIn>
-            </>
+            <CloudAuthSlot />
           ) : (
-            <span className="demoPill">Local demo</span>
+            <span className="demoPill">Setup needed</span>
           )}
         </div>
       </header>
 
-      {cloudEnabled ? <CloudLobby /> : <LocalRoom name={localName} />}
+      {cloudEnabled ? (
+        <CloudLobby showToast={showToast} />
+      ) : showLocalDemo ? (
+        <LocalRoom name={localName} showToast={showToast} />
+      ) : (
+        <CloudSetup onUseDemo={() => setShowLocalDemo(true)} />
+      )}
+      <ToastStack onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} toasts={toasts} />
     </div>
   );
 }
 
-function CloudLobby() {
+function ToastStack({
+  toasts,
+  onDismiss,
+}: {
+  toasts: Toast[];
+  onDismiss: (id: number) => void;
+}) {
+  return (
+    <div className="toastStack" aria-live="polite" aria-atomic="true">
+      {toasts.map((toast) => (
+        <button
+          className={`toast toast-${toast.tone}`}
+          key={toast.id}
+          type="button"
+          onClick={() => onDismiss(toast.id)}
+        >
+          <AlertTriangle size={18} />
+          <span>{toast.message}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CloudAuthSlot() {
+  const { isSignedIn } = useUser();
+
+  if (isSignedIn) {
+    return <UserButton />;
+  }
+
+  return (
+    <SignInButton mode="modal">
+      <button className="iconTextButton" type="button">
+        <Shield size={18} />
+        Sign in
+      </button>
+    </SignInButton>
+  );
+}
+
+function CloudSetup({ onUseDemo }: { onUseDemo: () => void }) {
+  return (
+    <main className="signedOutPane setupPane">
+      <div>
+        <p className="eyebrow">Online mode is not configured</p>
+        <h2>Add Clerk keys to enable login and realtime friend games.</h2>
+      </div>
+      <div className="setupSteps">
+        <p>
+          Required in <code>.env.local</code>:
+        </p>
+        <code>NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...</code>
+        <code>NEXT_PUBLIC_CONVEX_URL=https://your-deployment.convex.cloud</code>
+        <code>CLERK_JWT_ISSUER_DOMAIN=https://your-clerk-issuer.clerk.accounts.dev</code>
+        <p>
+          Also create a Clerk JWT template named <code>convex</code>, then run <code>npx convex dev</code>.
+        </p>
+      </div>
+      <button className="secondaryButton" type="button" onClick={onUseDemo}>
+        Use local demo anyway
+      </button>
+    </main>
+  );
+}
+
+function CloudLobby({ showToast }: { showToast: (message: string, tone?: Toast["tone"]) => void }) {
   const { user } = useUser();
   const [joinCode, setJoinCode] = useState("");
   const [activeCode, setActiveCode] = useState("");
-  const games = useQuery(fn.myGames, user ? {} : "skip");
-  const createGame = useMutation(fn.createGame);
-  const joinGame = useMutation(fn.joinGame);
+  const games = useQuery(api.games.myGames, user ? {} : "skip");
+  const createGame = useMutation(api.games.createGame);
+  const joinGame = useMutation(api.games.joinGame);
   const name = user?.fullName || user?.username || "Player";
 
   if (!user) {
@@ -214,7 +220,7 @@ function CloudLobby() {
   }
 
   if (activeCode) {
-    return <CloudRoom joinCode={activeCode} name={name} onLeave={() => setActiveCode("")} />;
+    return <CloudRoom joinCode={activeCode} name={name} onLeave={() => setActiveCode("")} showToast={showToast} />;
   }
 
   return (
@@ -223,7 +229,13 @@ function CloudLobby() {
         <button
           className="primaryButton"
           type="button"
-          onClick={async () => setActiveCode(await createGame({ name }))}
+          onClick={async () => {
+            try {
+              setActiveCode(String(await createGame({ name })));
+            } catch (error) {
+              showToast(errorMessage(error));
+            }
+          }}
         >
           <Plus size={18} />
           New match
@@ -232,8 +244,12 @@ function CloudLobby() {
           className="joinForm"
           onSubmit={async (event) => {
             event.preventDefault();
-            const code = await joinGame({ joinCode: joinCode.trim().toUpperCase(), name });
-            setActiveCode(code);
+            try {
+              const code = String(await joinGame({ joinCode: joinCode.trim().toUpperCase(), name }));
+              setActiveCode(code);
+            } catch (error) {
+              showToast(errorMessage(error));
+            }
           }}
         >
           <input
@@ -275,15 +291,19 @@ function CloudRoom({
   joinCode,
   name,
   onLeave,
+  showToast,
 }: {
   joinCode: string;
   name: string;
   onLeave: () => void;
+  showToast: (message: string, tone?: Toast["tone"]) => void;
 }) {
-  const game = useQuery(fn.getGame, { joinCode });
-  const move = useMutation(fn.move);
-  const chooseRule = useMutation(fn.chooseRule);
-  const resetGame = useMutation(fn.resetGame);
+  const game = useQuery(api.games.getGame, { joinCode });
+  const { user } = useUser();
+  const move = useMutation(api.games.move);
+  const chooseRule = useMutation(api.games.chooseRule);
+  const resetGame = useMutation(api.games.resetGame);
+  const confirmReset = useMutation(api.games.confirmReset);
 
   if (!game) {
     return <main className="signedOutPane"><p>Loading room {joinCode}...</p></main>;
@@ -293,15 +313,18 @@ function CloudRoom({
     <GameRoom
       game={game}
       name={name}
+      currentUserId={user?.id}
       onChooseRule={(ruleId) => chooseRule({ joinCode, ruleId })}
+      onResolveReset={(accept) => confirmReset({ joinCode, accept })}
       onLeave={onLeave}
       onMove={(from, to, promotion) => move({ joinCode, from, to, promotion })}
       onReset={() => resetGame({ joinCode })}
+      showToast={showToast}
     />
   );
 }
 
-function LocalRoom({ name }: { name: string }) {
+function LocalRoom({ name, showToast }: { name: string; showToast: (message: string, tone?: Toast["tone"]) => void }) {
   const [game, setGame] = useState<GameDoc>(() => newLocalGame());
 
   const applyMove = (from: string, to: string, promotion = "q") => {
@@ -316,9 +339,11 @@ function LocalRoom({ name }: { name: string }) {
     <GameRoom
       game={game}
       name={name}
+      currentUserId={undefined}
       onChooseRule={choose}
       onMove={applyMove}
       onReset={() => setGame(newLocalGame())}
+      showToast={showToast}
     />
   );
 }
@@ -326,17 +351,23 @@ function LocalRoom({ name }: { name: string }) {
 function GameRoom({
   game,
   name,
+  currentUserId,
   onMove,
   onChooseRule,
   onReset,
+  onResolveReset,
   onLeave,
+  showToast,
 }: {
   game: GameDoc;
   name: string;
+  currentUserId?: string;
   onMove: (from: string, to: string, promotion?: string) => Promise<unknown> | unknown;
   onChooseRule: (ruleId?: string) => Promise<unknown> | unknown;
   onReset: () => Promise<unknown> | unknown;
+  onResolveReset?: (accept: boolean) => Promise<unknown> | unknown;
   onLeave?: () => void;
+  showToast: (message: string, tone?: Toast["tone"]) => void;
 }) {
   const chess = useMemo(() => new Chess(game.fen), [game.fen]);
   const [selected, setSelected] = useState<Square | null>(null);
@@ -344,6 +375,13 @@ function GameRoom({
   const [soundOn, setSoundOn] = useState(true);
   const sound = useSoundFx(soundOn);
   const turn = chess.turn() as Side;
+  const mySide = currentUserId ? sideForUser(game, currentUserId) : turn;
+  const isMyTurn = !currentUserId || game.players[turn]?.userId === currentUserId;
+  const canMovePieces = isMyTurn && game.status === "playing" && !game.pendingDraft;
+  const resetPendingByMe = Boolean(currentUserId && game.resetRequest?.requestedBy === currentUserId);
+  const shouldAnswerReset = Boolean(
+    currentUserId && game.resetRequest && game.resetRequest.requestedBy !== currentUserId && onResolveReset,
+  );
   const draftSeconds = game.pendingDraft
     ? Math.max(0, Math.ceil((game.pendingDraft.expiresAt - now) / 1000))
     : null;
@@ -367,9 +405,9 @@ function GameRoom({
 
   useEffect(() => {
     if (game.pendingDraft && game.pendingDraft.expiresAt <= now) {
-      void onChooseRule(undefined);
+      void Promise.resolve(onChooseRule(undefined)).catch((error) => showToast(errorMessage(error)));
     }
-  }, [game.pendingDraft, now, onChooseRule]);
+  }, [game.pendingDraft, now, onChooseRule, showToast]);
 
   const legalTargets = selected
     ? getLegalTargets(chess, selected, game.activeRules).map((move) => move.to)
@@ -381,10 +419,20 @@ function GameRoom({
       ? "Draw"
       : chess.inCheck()
         ? `${turn === "w" ? "White" : "Black"} is in check`
-        : `${turn === "w" ? "White" : "Black"} to move`;
+        : isMyTurn
+          ? "Your turn"
+          : `${turn === "w" ? "White" : "Black"} to move`;
 
   return (
     <main className="gameLayout">
+      {shouldAnswerReset && game.resetRequest && (
+        <ResetRequestToast
+          requestedBy={game.resetRequest.requestedBySide}
+          onResolve={(accept) => {
+            void Promise.resolve(onResolveReset?.(accept)).catch((error) => showToast(errorMessage(error)));
+          }}
+        />
+      )}
       <section className="boardPanel">
         <div className="roomStrip">
           <div>
@@ -416,38 +464,52 @@ function GameRoom({
 
         <ChessBoard
           activeRules={game.activeRules}
+          canMovePieces={canMovePieces}
           chess={chess}
           legalTargets={legalTargets}
           onSquareClick={(square) => {
+            if (!canMovePieces) return;
             if (selected && legalTargets.includes(square)) {
               const playedMove = getLegalTargets(chess, selected, game.activeRules).find((move) => move.to === square);
               sound(playedMove?.captured ? "capture" : "move");
-              void onMove(selected, square, "q");
+              void Promise.resolve(onMove(selected, square, "q")).catch((error) => showToast(errorMessage(error)));
               setSelected(null);
               return;
             }
             const piece = chess.get(square);
-            setSelected(piece?.color === turn ? square : null);
+            setSelected(piece && piece.color === mySide && piece.color === turn ? square : null);
           }}
           selected={selected}
         />
       </section>
 
       <aside className="sidePanel">
-        <section className="statusBand">
+        <section className={clsx("statusBand", isMyTurn ? "myTurn" : "theirTurn")}>
           <div>
             <p className="eyebrow">Match state</p>
             <h2>{statusText}</h2>
-            <p className="muted">Viewing as {name}</p>
+            <p className="muted">
+              Viewing as {name}
+              {mySide ? ` · ${mySide === "w" ? "White" : "Black"}` : ""}
+            </p>
           </div>
-          <button className="iconButton" title="Reset board" type="button" onClick={() => onReset()}>
+          <button
+            className="iconButton"
+            disabled={Boolean(game.resetRequest)}
+            title={resetPendingByMe ? "Waiting for opponent" : game.resetRequest ? "Reset request pending" : "Reset board"}
+            type="button"
+            onClick={() => {
+              void Promise.resolve(onReset()).catch((error) => showToast(errorMessage(error)));
+            }}
+          >
             <RefreshCcw size={18} />
           </button>
         </section>
+        {resetPendingByMe && <p className="pendingResetText">Waiting for the other player to confirm reset.</p>}
 
         <section className="playersBand">
-          <PlayerPlate side="w" player={game.players.w} active={turn === "w"} turns={game.turnCounts.w} />
-          <PlayerPlate side="b" player={game.players.b} active={turn === "b"} turns={game.turnCounts.b} />
+          <PlayerPlate side="w" player={game.players.w} active={turn === "w"} mine={mySide === "w"} turns={game.turnCounts.w} />
+          <PlayerPlate side="b" player={game.players.b} active={turn === "b"} mine={mySide === "b"} turns={game.turnCounts.b} />
         </section>
 
         <section className="ruleCountdown">
@@ -479,7 +541,9 @@ function GameRoom({
                   className="ruleCard choice"
                   key={rule.id}
                   type="button"
-                  onClick={() => onChooseRule(rule.id)}
+                  onClick={() => {
+                    void Promise.resolve(onChooseRule(rule.id)).catch((error) => showToast(errorMessage(error)));
+                  }}
                 >
                   <span>{kindLabel(rule.kind)}</span>
                   <strong>{rule.title}</strong>
@@ -520,12 +584,14 @@ function ChessBoard({
   selected,
   legalTargets,
   activeRules,
+  canMovePieces,
   onSquareClick,
 }: {
   chess: Chess;
   selected: Square | null;
   legalTargets: string[];
   activeRules: ActiveRule[];
+  canMovePieces: boolean;
   onSquareClick: (square: Square) => void;
 }) {
   const frozen = new Set(activeRules.map((rule) => rule.targetSquare).filter(Boolean));
@@ -544,6 +610,7 @@ function ChessBoard({
                   selected: selected === square,
                   legal: legalTargets.includes(square),
                   frozen: frozen.has(square),
+                  disabled: !canMovePieces,
                 })}
                 key={square}
                 type="button"
@@ -565,21 +632,51 @@ function PlayerPlate({
   side,
   player,
   active,
+  mine,
   turns,
 }: {
   side: Side;
   player?: Player;
   active: boolean;
+  mine: boolean;
   turns: number;
 }) {
   return (
-    <div className={clsx("playerPlate", { active })}>
+    <div className={clsx("playerPlate", { active, mine })}>
       <div className="sideToken">{side === "w" ? "W" : "B"}</div>
       <div>
         <strong>{player?.name ?? "Waiting"}</strong>
-        <small>{turns} turns played</small>
+        <small>
+          {active ? "To move" : `${turns} turns played`}
+          {mine ? " · You" : ""}
+        </small>
       </div>
       {active && <Flag size={16} />}
+    </div>
+  );
+}
+
+function ResetRequestToast({
+  requestedBy,
+  onResolve,
+}: {
+  requestedBy: Side;
+  onResolve: (accept: boolean) => void;
+}) {
+  return (
+    <div className="resetRequestToast" role="alertdialog" aria-modal="false">
+      <div>
+        <p className="eyebrow">Reset request</p>
+        <strong>{requestedBy === "w" ? "White" : "Black"} wants to reset the board.</strong>
+      </div>
+      <div className="resetActions">
+        <button className="secondaryButton" type="button" onClick={() => onResolve(false)}>
+          Deny
+        </button>
+        <button className="primaryButton" type="button" onClick={() => onResolve(true)}>
+          Confirm
+        </button>
+      </div>
     </div>
   );
 }
@@ -652,19 +749,33 @@ function advanceGame(game: GameDoc, from: string, to: string, promotion = "q"): 
   if (!move || isBlockedByRule(move, game.activeRules)) return game;
 
   const nextCounts = { ...game.turnCounts, [side]: game.turnCounts[side] + 1 };
-  const nextRules = tickRules(game.activeRules, side);
+  const turnNumber = nextCounts.w + nextCounts.b;
+  const afterMove = applyAfterMoveEffects(
+    chess.fen(),
+    game.activeRules,
+    {
+      color: move.color,
+      piece: move.piece,
+      captured: move.captured,
+      from: move.from,
+      to: move.to,
+    },
+    side,
+    turnNumber,
+  );
+  const afterTicks = tickRules(afterMove.fen, afterMove.activeRules, side, turnNumber);
   const nextGame: GameDoc = {
     ...game,
-    fen: chess.fen(),
+    fen: afterTicks.fen,
     turnCounts: nextCounts,
-    activeRules: nextRules,
+    activeRules: afterTicks.activeRules,
     pendingDraft: undefined,
     lastMove: `${move.from}-${move.to}`,
     status: chess.isGameOver() ? "finished" : "playing",
     winner: chess.isCheckmate() ? side : undefined,
   };
 
-  if (nextCounts[side] > 0 && nextCounts[side] % 3 === 0 && !chess.isGameOver()) {
+  if (nextCounts[side] > 0 && nextCounts[side] % 3 === 0 && !new Chess(afterTicks.fen).isGameOver()) {
     nextGame.pendingDraft = createDraft(side, nextCounts.w + nextCounts.b);
   }
   return nextGame;
@@ -676,77 +787,17 @@ function applyRuleChoice(game: GameDoc, ruleId?: string): GameDoc {
     game.pendingDraft.choices.find((rule) => rule.id === ruleId) ??
     game.pendingDraft.choices[Math.floor(Math.random() * game.pendingDraft.choices.length)];
   const owner = game.pendingDraft.player;
-  const target = chosen.scope === "enemy" ? opposite(owner) : owner;
+  const activated = applyRuleActivation(game.fen, game.activeRules, chosen, owner, game.turnCounts.w + game.turnCounts.b);
   return {
     ...game,
-    activeRules: [
-      ...game.activeRules,
-      {
-        ...chosen,
-        owner,
-        target,
-        createdAt: Date.now(),
-        remainingTurns: chosen.kind === "permanent" ? undefined : chosen.kind === "perPiece" ? 2 : 1,
-        targetSquare: chosen.kind === "perPiece" ? findRandomPieceSquare(game.fen, target) : undefined,
-      },
-    ],
+    fen: activated.fen,
+    activeRules: activated.activeRules,
     pendingDraft: undefined,
-  };
-}
-
-function createDraft(player: Side, seed: number): Draft {
-  const choices = [...ruleLibrary]
-    .sort((a, b) => seeded(`${seed}-${a.id}`) - seeded(`${seed}-${b.id}`))
-    .slice(0, 3);
-  return {
-    player,
-    choices,
-    expiresAt: Date.now() + 30_000,
   };
 }
 
 function getLegalTargets(chess: Chess, square: Square, rules: ActiveRule[]) {
   return chess.moves({ square, verbose: true }).filter((move) => !isBlockedByRule(move, rules));
-}
-
-function isBlockedByRule(
-  move: { color: Color; piece: PieceSymbol; captured?: PieceSymbol; from: string },
-  rules: ActiveRule[],
-) {
-  const side = move.color as Side;
-  return rules.some((rule) => {
-    if (rule.target !== side) return false;
-    if (rule.targetSquare && rule.targetSquare !== move.from) return false;
-    if (rule.id === "queen-customs") return move.piece === "q";
-    if (rule.id === "bishop-toll") return move.piece === "b";
-    if (rule.id === "rook-curfew") return move.piece === "r";
-    if (rule.id === "pawn-truce") return move.piece === "p" && Boolean(move.captured);
-    if (rule.id === "slow-knights") return move.piece === "n" && Boolean(move.captured);
-    if (rule.id === "marked-piece") return Boolean(rule.targetSquare);
-    return false;
-  });
-}
-
-function tickRules(rules: ActiveRule[], sideToMove: Side) {
-  return rules
-    .map((rule) => {
-      if (rule.kind === "permanent" || rule.target !== sideToMove || !rule.remainingTurns) return rule;
-      return { ...rule, remainingTurns: rule.remainingTurns - 1 };
-    })
-    .filter((rule) => rule.kind === "permanent" || (rule.remainingTurns ?? 0) > 0);
-}
-
-function findRandomPieceSquare(fen: string, side: Side) {
-  const chess = new Chess(fen);
-  const candidates: string[] = [];
-  chess.board().forEach((row, rowIndex) => {
-    row.forEach((piece, colIndex) => {
-      if (piece && piece.color === side && piece.type !== "k") {
-        candidates.push(`${files[colIndex]}${8 - rowIndex}`);
-      }
-    });
-  });
-  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 function pieceGlyph(type: PieceSymbol, color: Color) {
@@ -767,30 +818,16 @@ function pieceGlyph(type: PieceSymbol, color: Color) {
   return glyphs[`${color}${type}`];
 }
 
-function kindLabel(kind: RuleKind) {
-  return {
-    permanent: "Permanent",
-    perTurn: "One turn",
-    hinder: "Hinder",
-    perPiece: "Per piece",
-  }[kind];
+function errorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string") return error;
+  return "Something went wrong. Please try again.";
 }
 
-function opposite(side: Side): Side {
-  return side === "w" ? "b" : "w";
-}
-
-function movesUntilDraft(turnCount: number) {
-  const remainder = turnCount % 3;
-  return remainder === 0 ? 3 : 3 - remainder;
-}
-
-function seeded(text: string) {
-  let value = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    value = (value * 31 + text.charCodeAt(index)) % 9973;
-  }
-  return value;
+function sideForUser(game: GameDoc, userId: string): Side | undefined {
+  if (game.players.w?.userId === userId) return "w";
+  if (game.players.b?.userId === userId) return "b";
+  return undefined;
 }
 
 export default App;

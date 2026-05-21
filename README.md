@@ -1,6 +1,6 @@
 # Rulebreakers Chess
 
-A Vite + React chess app for playing with friends, authenticated by Clerk and synced through Convex.
+A Next.js chess app for playing with friends, authenticated by Clerk and synced through Convex.
 
 ## What is built
 
@@ -18,21 +18,46 @@ A Vite + React chess app for playing with friends, authenticated by Clerk and sy
 2. Add your Clerk publishable key and Convex deployment URL:
 
 ```bash
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
-VITE_CONVEX_URL=https://...convex.cloud
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+NEXT_PUBLIC_CONVEX_URL=https://...convex.cloud
 CLERK_JWT_ISSUER_DOMAIN=https://...clerk.accounts.dev
 ```
 
-3. Start Convex in one terminal:
+3. In Clerk, create a JWT template named `convex`.
+
+4. Add the same issuer value to your Convex deployment:
+
+```bash
+npx convex env set CLERK_JWT_ISSUER_DOMAIN https://your-clerk-issuer.clerk.accounts.dev
+```
+
+5. Start Convex and Next.js together:
+
+```bash
+npm run dev:cloud
+```
+
+Or start Convex in one terminal:
 
 ```bash
 npx convex dev
 ```
 
-4. Start the app:
+And the app in another:
 
 ```bash
 npm run dev
 ```
 
-The app falls back to a local demo room until both `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL` are present.
+The app is cloud-first. If Clerk or Convex variables are missing, it shows a setup screen instead of pretending online play is active.
+The local Next.js server runs at `http://127.0.0.1:5173`.
+
+## Adding Rules
+
+Rules live in `convex/rules/rules`, one file per rule. To add a rule:
+
+1. Create a new file that exports a `RuleDefinition`.
+2. Add it to `convex/rules/registry.ts`.
+3. Use `blocksMove` for move restrictions and `activate` for setup such as choosing a target square.
+
+The same rule engine is imported by both the Convex backend and the Next.js client, so local preview and online games stay in sync.

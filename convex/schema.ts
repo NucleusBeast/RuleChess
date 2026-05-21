@@ -25,6 +25,8 @@ const activeRule = v.object({
   createdAt: v.number(),
   remainingTurns: v.optional(v.number()),
   targetSquare: v.optional(v.string()),
+  targetSquare2: v.optional(v.string()),
+  payload: v.optional(v.string()),
 });
 
 export default defineSchema({
@@ -46,6 +48,13 @@ export default defineSchema({
         player: v.union(v.literal("w"), v.literal("b")),
         choices: v.array(ruleCard),
         expiresAt: v.number(),
+      }),
+    ),
+    resetRequest: v.optional(
+      v.object({
+        requestedBy: v.string(),
+        requestedBySide: v.union(v.literal("w"), v.literal("b")),
+        requestedAt: v.number(),
       }),
     ),
     lastMove: v.optional(v.string()),

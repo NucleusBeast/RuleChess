@@ -216,6 +216,10 @@ h2 {
   box-shadow: inset 0 0 0 4px var(--accent-2);
 }
 
+.square.disabled {
+  cursor: not-allowed;
+}
+
 .square.legal::after {
   content: "";
   width: 28%;
@@ -296,6 +300,10 @@ h2 {
   background: #f7d97f;
 }
 
+.playerPlate.mine {
+  box-shadow: inset 0 0 0 2px rgba(33, 111, 87, 0.55);
+}
+
 .sideToken {
   width: 28px;
   height: 28px;
@@ -322,6 +330,27 @@ h2 {
   border: 1px solid var(--line);
   padding: 12px;
   background: rgba(54, 95, 85, 0.1);
+}
+
+.statusBand.myTurn {
+  background: #f7d97f;
+  border: 2px solid var(--line);
+  padding: 12px;
+  box-shadow: 4px 4px 0 var(--line);
+}
+
+.statusBand.theirTurn {
+  border: 1px solid rgba(46, 39, 29, 0.35);
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.pendingResetText {
+  border: 1px solid var(--line);
+  background: #fff1c8;
+  margin: -6px 0 0;
+  padding: 9px 11px;
+  font-weight: 800;
 }
 
 .draftPanel {
@@ -419,6 +448,11 @@ h2 {
   padding: 0;
 }
 
+.iconButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
 .ghostButton {
   min-height: 42px;
   padding: 7px 12px;
@@ -468,6 +502,63 @@ h2 {
   font-size: clamp(2rem, 5vw, 4rem);
 }
 
+.toastStack {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 50;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 24px));
+}
+
+.toast {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  border: 2px solid var(--line);
+  background: var(--paper-2);
+  box-shadow: 5px 5px 0 var(--line);
+  color: var(--ink);
+  padding: 12px;
+  text-align: left;
+  font-weight: 800;
+}
+
+.toast-error {
+  background: #ffe1d6;
+}
+
+.toast-info {
+  background: #fff1c8;
+}
+
+.resetRequestToast {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 60;
+  display: grid;
+  gap: 12px;
+  width: min(380px, calc(100vw - 24px));
+  border: 2px solid var(--line);
+  background: #fff1c8;
+  box-shadow: 6px 6px 0 var(--line);
+  padding: 14px;
+}
+
+.resetRequestToast strong {
+  display: block;
+  font-size: 1.1rem;
+}
+
+.resetActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 @media (max-width: 980px) {
   .gameLayout,
   .lobbyGrid {
@@ -502,5 +593,13 @@ h2 {
 
   .piece {
     font-size: 2.1rem;
+  }
+
+  .toastStack {
+    inset: auto 12px 12px;
+  }
+
+  .resetRequestToast {
+    inset: auto 12px 12px;
   }
 }
